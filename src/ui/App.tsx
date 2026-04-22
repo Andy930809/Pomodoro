@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { playCompletionSound } from '../lib/audio';
 import {
+  addMinuteToCurrentStage,
   createInitialState,
   formatTime,
   getCurrentDurations,
@@ -10,6 +11,7 @@ import {
   resetCycle,
   selectPreset,
   startTimer,
+  submitReview,
   switchMode,
   tickTimer,
   toggleSound,
@@ -17,7 +19,8 @@ import {
 } from '../lib/timerEngine';
 import { loadState, saveState } from '../lib/storage';
 import { PRESETS } from '../lib/timerPresets';
-import type { TimerDurations, TimerMode, TimerPresetId, TimerState } from '../lib/timerTypes';
+import type { TimerDurations, TimerMode, TimerPresetId, TimerState, WorkSessionReview } from '../lib/timerTypes';
+import { ReviewModal } from './ReviewModal';
 
 type SettingsDraft = Record<TimerPresetId, TimerDurations>;
 
@@ -34,6 +37,16 @@ function fromMinutes(value: string, fallback: number): number {
     return fallback;
   }
   return Math.round(parsed * 60);
+}
+
+function getStatusLabel(status: TimerState['status']): string {
+  if (status === 'idle') {
+    return 'waiting';
+  }
+  if (status === 'awaitingReview') {
+    return 'review pending';
+  }
+  return status;
 }
 
 export function App() {
@@ -59,6 +72,12 @@ export function App() {
   }, [state]);
 
   useEffect(() => {
+    if (state.pendingReview) {
+      setIsSettingsOpen(false);
+    }
+  }, [state.pendingReview]);
+
+  useEffect(() => {
     if (state.status !== 'running') {
       return;
     }
@@ -68,7 +87,7 @@ export function App() {
         const nextState = tickTimer(currentState);
         const completedInterval =
           currentState.status === 'running' &&
-          nextState.status === 'idle' &&
+          nextState.status !== 'running' &&
           nextState.activeMode !== currentState.activeMode;
 
         if (completedInterval && nextState.soundEnabled) {
@@ -94,6 +113,7 @@ export function App() {
         : ((state.cycle.focusCompleted - 1) % currentPreset.cycleLength) + 1;
   const roundLabel = `Round ${displayedRound} of ${currentPreset.cycleLength}`;
   const modeLabel = getModeLabel(state.activeMode);
+  const statusLabel = getStatusLabel(state.status);
 
   const handlePrimaryAction = () => {
     setState((currentState) => {
@@ -128,6 +148,10 @@ export function App() {
       return nextState;
     });
     setIsSettingsOpen(false);
+  };
+
+  const handleReviewSubmit = (review: WorkSessionReview) => {
+    setState((currentState) => submitReview(currentState, review));
   };
 
   return (
@@ -182,6 +206,14 @@ export function App() {
             >
               settings
             </button>
+            <button
+              type='button'
+              className='secondary-button'
+              onClick={() => setState((currentState) => addMinuteToCurrentStage(currentState))}
+              aria-label='add one minute'
+            >
+              +1m
+            </button>
           </div>
 
           <div className='mode-strip' aria-label='timer mode selector'>
@@ -202,7 +234,7 @@ export function App() {
       <footer className='status-bar'>
         <span>{currentPreset.label}</span>
         <span>{currentDurations.focus / 60} min focus</span>
-        <span>{state.status === 'idle' ? 'waiting' : state.status}</span>
+        <span>{statusLabel}</span>
       </footer>
 
       {isSettingsOpen ? (
@@ -311,6 +343,10 @@ export function App() {
             </div>
           </section>
         </div>
+      ) : null}
+
+      {state.pendingReview ? (
+        <ReviewModal pendingReview={state.pendingReview} onSubmit={handleReviewSubmit} />
       ) : null}
     </main>
   );

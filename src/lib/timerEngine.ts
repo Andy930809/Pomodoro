@@ -1,12 +1,16 @@
 import { DEFAULT_MODE, DEFAULT_SOUND_ENABLED, PRESETS, createDefaultDurations } from './timerPresets';
 import type {
+  BreakMode,
   CycleState,
+  PendingReview,
   PersistedSession,
   TimerDurations,
   TimerMode,
   TimerPresetId,
   TimerState,
   TimerStatus,
+  WorkSessionRecord,
+  WorkSessionReview,
 } from './timerTypes';
 
 export const STORAGE_KEY = 'tomato-clock.session.v1';
@@ -23,9 +27,12 @@ export function createInitialState(): TimerState {
     durationsByPreset,
     activeMode: DEFAULT_MODE,
     remainingSeconds: durationsByPreset.classic.focus,
+    currentStageTotalSeconds: durationsByPreset.classic.focus,
     status: 'idle',
     cycle: initialCycleState,
     soundEnabled: DEFAULT_SOUND_ENABLED,
+    pendingReview: null,
+    workSessions: [],
   };
 }
 
@@ -52,6 +59,10 @@ export function getModeLabel(mode: TimerMode): string {
     return 'short break';
   }
   return 'long break';
+}
+
+function createWorkSessionId(completedAt: number, sessionNumber: number): string {
+  return `work-${completedAt}-${sessionNumber}`;
 }
 
 export function computeNextMode(
@@ -87,21 +98,28 @@ export function selectPreset(state: TimerState, presetId: TimerPresetId): TimerS
     selectedPreset: presetId,
     activeMode: DEFAULT_MODE,
     remainingSeconds: nextDurations.focus,
+    currentStageTotalSeconds: nextDurations.focus,
     status: 'idle',
     cycle: initialCycleState,
   };
 }
 
 export function switchMode(state: TimerState, mode: TimerMode): TimerState {
+  const nextDuration = getCurrentDurations(state)[mode];
   return {
     ...state,
     activeMode: mode,
-    remainingSeconds: getCurrentDurations(state)[mode],
+    remainingSeconds: nextDuration,
+    currentStageTotalSeconds: nextDuration,
     status: 'idle',
   };
 }
 
 export function startTimer(state: TimerState): TimerState {
+  if (state.status === 'awaitingReview') {
+    return state;
+  }
+
   return {
     ...state,
     status: 'running',
@@ -116,10 +134,24 @@ export function pauseTimer(state: TimerState): TimerState {
 }
 
 export function resetCurrentMode(state: TimerState): TimerState {
+  const nextDuration = getCurrentDurations(state)[state.activeMode];
   return {
     ...state,
-    remainingSeconds: getCurrentDurations(state)[state.activeMode],
+    remainingSeconds: nextDuration,
+    currentStageTotalSeconds: nextDuration,
     status: 'idle',
+  };
+}
+
+export function addMinuteToCurrentStage(state: TimerState): TimerState {
+  if (state.status === 'awaitingReview') {
+    return state;
+  }
+
+  return {
+    ...state,
+    remainingSeconds: state.remainingSeconds + 60,
+    currentStageTotalSeconds: state.currentStageTotalSeconds + 60,
   };
 }
 
@@ -144,6 +176,7 @@ export function updateDurations(
     ...state,
     durationsByPreset,
     remainingSeconds: durations[state.activeMode],
+    currentStageTotalSeconds: durations[state.activeMode],
     status: 'idle',
     cycle: initialCycleState,
   };
@@ -177,12 +210,61 @@ export function tickTimer(state: TimerState, stepSeconds = 1): TimerState {
   }
 
   const { nextMode, nextCycle } = computeNextMode(state.activeMode, state.cycle, state.selectedPreset);
+  const nextModeDuration = getCurrentDurations(state)[nextMode];
+
+  if (state.activeMode === 'focus') {
+    const completedAt = Date.now();
+    const pendingReview: PendingReview = {
+      sessionId: createWorkSessionId(completedAt, state.cycle.focusCompleted + 1),
+      presetId: state.selectedPreset,
+      round: state.cycle.focusRound,
+      durationSeconds: state.currentStageTotalSeconds,
+      completedAt,
+      nextMode: nextMode as BreakMode,
+      nextCycle,
+    };
+
+    return {
+      ...state,
+      activeMode: nextMode,
+      remainingSeconds: nextModeDuration,
+      currentStageTotalSeconds: nextModeDuration,
+      status: 'awaitingReview',
+      cycle: nextCycle,
+      pendingReview,
+    };
+  }
+
   return {
     ...state,
     activeMode: nextMode,
-    remainingSeconds: getCurrentDurations(state)[nextMode],
+    remainingSeconds: nextModeDuration,
+    currentStageTotalSeconds: nextModeDuration,
     status: 'idle',
     cycle: nextCycle,
+  };
+}
+
+export function submitReview(state: TimerState, review: WorkSessionReview): TimerState {
+  if (!state.pendingReview) {
+    return state;
+  }
+
+  const completedSession: WorkSessionRecord = {
+    id: state.pendingReview.sessionId,
+    presetId: state.pendingReview.presetId,
+    round: state.pendingReview.round,
+    durationSeconds: state.pendingReview.durationSeconds,
+    completedAt: state.pendingReview.completedAt,
+    breakMode: state.pendingReview.nextMode,
+    review,
+  };
+
+  return {
+    ...state,
+    status: 'running',
+    pendingReview: null,
+    workSessions: [...state.workSessions, completedSession],
   };
 }
 
@@ -193,9 +275,12 @@ export function serializeState(state: TimerState, timestamp: number): PersistedS
     durationsByPreset: state.durationsByPreset,
     activeMode: state.activeMode,
     remainingSeconds: state.remainingSeconds,
+    currentStageTotalSeconds: state.currentStageTotalSeconds,
     status: state.status,
     cycle: state.cycle,
     soundEnabled: state.soundEnabled,
+    pendingReview: state.pendingReview,
+    workSessions: state.workSessions,
     lastUpdatedAt: timestamp,
   };
 }
@@ -205,6 +290,20 @@ function parseDurationValue(value: unknown, fallbackValue: number): number {
     return fallbackValue;
   }
   return Math.max(60, Math.round(value));
+}
+
+function parseCountdownValue(value: unknown, fallbackValue: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallbackValue;
+  }
+  return Math.max(0, Math.round(value));
+}
+
+function parseTimestamp(value: unknown, fallbackValue: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallbackValue;
+  }
+  return Math.max(0, Math.floor(value));
 }
 
 function sanitizeDurations(raw: unknown, fallback: Record<TimerPresetId, TimerDurations>) {
@@ -227,6 +326,107 @@ function sanitizeDurations(raw: unknown, fallback: Record<TimerPresetId, TimerDu
   };
 }
 
+function sanitizePendingReview(raw: unknown, fallbackPresetId: TimerPresetId): PendingReview | null {
+  if (typeof raw !== 'object' || raw === null) {
+    return null;
+  }
+
+  const source = raw as Partial<PendingReview>;
+  const presetId = source.presetId === 'deepFocus' ? 'deepFocus' : fallbackPresetId;
+  const cycleLength = getPresetCycleLength(presetId);
+  const focusCompleted =
+    typeof source.nextCycle?.focusCompleted === 'number'
+      ? Math.max(0, Math.floor(source.nextCycle.focusCompleted))
+      : 0;
+  const nextMode: BreakMode = source.nextMode === 'longBreak' ? 'longBreak' : 'shortBreak';
+  const completedAt = parseTimestamp(source.completedAt, 0);
+  const roundValue = typeof source.round === 'number' ? Math.floor(source.round) : 1;
+
+  return {
+    sessionId:
+      typeof source.sessionId === 'string' && source.sessionId.trim().length > 0
+        ? source.sessionId
+        : createWorkSessionId(completedAt, focusCompleted + 1),
+    presetId,
+    round: Math.min(cycleLength, Math.max(1, roundValue)),
+    durationSeconds: parseDurationValue(source.durationSeconds, PRESETS[presetId].durations.focus),
+    completedAt,
+    nextMode,
+    nextCycle: {
+      focusCompleted,
+      focusRound: focusCompleted % cycleLength + 1,
+    },
+  };
+}
+
+function sanitizeReview(raw: unknown): WorkSessionReview | null {
+  if (typeof raw !== 'object' || raw === null) {
+    return null;
+  }
+
+  const source = raw as Partial<WorkSessionReview>;
+  const efficiencyScore =
+    source.efficiencyScore === 1 ||
+    source.efficiencyScore === 2 ||
+    source.efficiencyScore === 3 ||
+    source.efficiencyScore === 4 ||
+    source.efficiencyScore === 5
+      ? source.efficiencyScore
+      : null;
+
+  if (typeof source.summary !== 'string' || typeof source.distractionNotes !== 'string' || !efficiencyScore) {
+    return null;
+  }
+
+  return {
+    summary: source.summary,
+    distractionNotes: source.distractionNotes,
+    efficiencyScore,
+  };
+}
+
+function sanitizeWorkSessions(raw: unknown): WorkSessionRecord[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+
+  const sessions: WorkSessionRecord[] = [];
+
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) {
+      continue;
+    }
+
+    const source = item as Partial<WorkSessionRecord>;
+    const review = sanitizeReview(source.review);
+    if (!review) {
+      continue;
+    }
+
+    const presetId = source.presetId === 'deepFocus' ? 'deepFocus' : 'classic';
+    const cycleLength = getPresetCycleLength(presetId);
+    const completedAt = parseTimestamp(source.completedAt, 0);
+    const durationSeconds = parseDurationValue(source.durationSeconds, PRESETS[presetId].durations.focus);
+    const roundValue = typeof source.round === 'number' ? Math.floor(source.round) : 1;
+    const breakMode: BreakMode = source.breakMode === 'longBreak' ? 'longBreak' : 'shortBreak';
+
+    sessions.push({
+      id:
+        typeof source.id === 'string' && source.id.trim().length > 0
+          ? source.id
+          : createWorkSessionId(completedAt, sessions.length + 1),
+      presetId,
+      round: Math.min(cycleLength, Math.max(1, roundValue)),
+      durationSeconds,
+      completedAt,
+      breakMode,
+      review,
+    });
+  }
+
+  return sessions;
+}
+
 export function restoreState(raw: unknown, now: number): TimerState {
   const fallback = createInitialState();
 
@@ -237,29 +437,41 @@ export function restoreState(raw: unknown, now: number): TimerState {
   const session = raw as Partial<PersistedSession>;
   const presetId = session.selectedPreset === 'deepFocus' ? 'deepFocus' : 'classic';
   const durationsByPreset = sanitizeDurations(session.durationsByPreset, fallback.durationsByPreset);
-  const activeMode: TimerMode =
+  const baseActiveMode: TimerMode =
     session.activeMode === 'shortBreak' || session.activeMode === 'longBreak'
       ? session.activeMode
       : 'focus';
-  const status: TimerStatus =
-    session.status === 'running' || session.status === 'paused' ? session.status : 'idle';
+  const pendingReview = sanitizePendingReview(session.pendingReview, presetId);
+  const activeMode = pendingReview ? pendingReview.nextMode : baseActiveMode;
+  const status: TimerStatus = pendingReview
+    ? 'awaitingReview'
+    : session.status === 'running' || session.status === 'paused'
+      ? session.status
+      : 'idle';
   const lastUpdatedAt = typeof session.lastUpdatedAt === 'number' ? session.lastUpdatedAt : now;
   const elapsedSeconds = Math.max(0, Math.floor((now - lastUpdatedAt) / 1000));
   const cycleLength = getPresetCycleLength(presetId);
-  const focusCompleted =
-    typeof session.cycle?.focusCompleted === 'number'
+  const focusCompleted = pendingReview
+    ? pendingReview.nextCycle.focusCompleted
+    : typeof session.cycle?.focusCompleted === 'number'
       ? Math.max(0, Math.floor(session.cycle.focusCompleted))
       : 0;
   const focusRound = focusCompleted % cycleLength + 1;
+  const remainingSeconds = parseCountdownValue(
+    session.remainingSeconds,
+    durationsByPreset[presetId][activeMode],
+  );
+  const currentStageTotalSeconds = Math.max(
+    parseDurationValue(session.currentStageTotalSeconds, durationsByPreset[presetId][activeMode]),
+    remainingSeconds,
+  );
 
   let restoredState: TimerState = {
     selectedPreset: presetId,
     durationsByPreset,
     activeMode,
-    remainingSeconds: parseDurationValue(
-      session.remainingSeconds,
-      durationsByPreset[presetId][activeMode],
-    ),
+    remainingSeconds,
+    currentStageTotalSeconds,
     status,
     cycle: {
       focusCompleted,
@@ -267,6 +479,8 @@ export function restoreState(raw: unknown, now: number): TimerState {
     },
     soundEnabled:
       typeof session.soundEnabled === 'boolean' ? session.soundEnabled : DEFAULT_SOUND_ENABLED,
+    pendingReview,
+    workSessions: sanitizeWorkSessions(session.workSessions),
   };
 
   if (restoredState.status !== 'running') {
@@ -284,8 +498,22 @@ export function restoreState(raw: unknown, now: number): TimerState {
       break;
     }
 
+    const completedAt = now - Math.max(0, remainingElapsed - restoredState.remainingSeconds) * 1000;
     remainingElapsed -= restoredState.remainingSeconds;
-    restoredState = tickTimer(restoredState, restoredState.remainingSeconds);
+    const completedState = tickTimer(restoredState, restoredState.remainingSeconds);
+    if (completedState.pendingReview) {
+      restoredState = {
+        ...completedState,
+        pendingReview: {
+          ...completedState.pendingReview,
+          completedAt,
+          sessionId: createWorkSessionId(completedAt, restoredState.cycle.focusCompleted + 1),
+        },
+      };
+      continue;
+    }
+
+    restoredState = completedState;
   }
 
   return restoredState;

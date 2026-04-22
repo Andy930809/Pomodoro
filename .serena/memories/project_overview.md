@@ -1,0 +1,1 @@
+Tomato_Clock 是一个基于 React + TypeScript + Vite 的单页面番茄钟应用。主入口在 src/main.tsx，渲染 src/ui/App.tsx。核心能力包括：预设切换（Classic 25/5/15、Deep Focus 50/10/25）、专注/短休/长休三种模式切换、开始/暂停/恢复/重置、当前阶段加 1 分钟、自定义各预设时长、完成阶段提示音、专注结束后强制复盘、使用 localStorage 持久化和恢复状态。核心状态机在 src/lib/timerEngine.ts，UI 主要在 src/ui/App.tsx 和 src/ui/ReviewModal.tsx。当前 workSessions 会被记录和持久化，但代码中没有历史记录展示界面。

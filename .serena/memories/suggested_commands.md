@@ -1,0 +1,1 @@
+Windows 项目常用命令：\n- 安装依赖：npm install\n- 本地开发：npm run dev\n- 构建：npm run build\n- 预览构建产物：npm run preview\n- 运行测试：npm test\n补充：当前项目是 TypeScript/Vite 前端仓库，没有发现 lint 或 format 脚本。若在 Codex 沙箱中运行 npm test 出现 esbuild spawn EPERM，需要提权后重试同一个 npm test 命令。

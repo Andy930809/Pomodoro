@@ -35,7 +35,8 @@ body {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
 }
 
@@ -48,6 +49,11 @@ button {
 
 input {
   border: 0;
+}
+
+textarea {
+  border: 0;
+  resize: vertical;
 }
 
 .app-shell {
@@ -201,6 +207,13 @@ input {
     box-shadow 180ms ease;
 }
 
+.primary-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+  transform: none;
+  box-shadow: none;
+}
+
 .secondary-button {
   min-height: 56px;
   padding: 0 26px;
@@ -218,6 +231,122 @@ input {
   padding: 28px;
   background: rgba(0, 0, 0, 0.52);
   backdrop-filter: blur(18px);
+}
+
+.review-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: rgba(0, 0, 0, 0.64);
+  backdrop-filter: blur(24px);
+}
+
+.review-panel {
+  width: min(1080px, 100%);
+  border: 1px solid rgba(244, 241, 234, 0.12);
+  border-radius: 36px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02)),
+    rgba(6, 6, 6, 0.97);
+  box-shadow: var(--shadow);
+}
+
+.review-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.88fr) minmax(420px, 1.12fr);
+  gap: 40px;
+  padding: 40px;
+}
+
+.review-intro,
+.review-content {
+  display: grid;
+  align-content: start;
+  gap: 22px;
+}
+
+.review-intro h2 {
+  margin: 0;
+  font-size: clamp(2.3rem, 5vw, 4rem);
+  line-height: 0.94;
+  letter-spacing: -0.08em;
+  max-width: 8ch;
+}
+
+.review-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.review-summary span {
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.review-field {
+  display: grid;
+  gap: 12px;
+}
+
+.review-field-label {
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.review-field textarea {
+  width: 100%;
+  min-height: 144px;
+  padding: 18px 20px;
+  border-radius: 24px;
+  border: 1px solid rgba(244, 241, 234, 0.1);
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.03);
+  line-height: 1.6;
+}
+
+.review-field textarea:focus {
+  outline: 1px solid rgba(244, 241, 234, 0.24);
+}
+
+.review-score-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.score-button {
+  min-width: 64px;
+  min-height: 56px;
+  padding: 0 18px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.02);
+  transition:
+    transform 180ms ease,
+    color 180ms ease,
+    border-color 180ms ease,
+    background 180ms ease;
+}
+
+.score-button.is-active {
+  color: #080808;
+  border-color: transparent;
+  background: #f4f1ea;
+}
+
+.review-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .settings-panel {
@@ -393,7 +522,15 @@ input {
     padding: 16px;
   }
 
+  .review-overlay {
+    padding: 16px;
+  }
+
   .settings-panel {
+    border-radius: 30px;
+  }
+
+  .review-panel {
     border-radius: 30px;
   }
 
@@ -403,7 +540,17 @@ input {
     padding: 78px 24px 24px;
   }
 
+  .review-layout {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding: 28px 24px 24px;
+  }
+
   .settings-intro h1 {
+    max-width: none;
+  }
+
+  .review-intro h2 {
     max-width: none;
   }
 }
@@ -435,6 +582,19 @@ input {
 
   .settings-actions > * {
     flex: 1 1 0;
+  }
+
+  .review-score-row {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .review-actions {
+    justify-content: stretch;
+  }
+
+  .review-actions > * {
+    width: 100%;
   }
 
   .close-button {

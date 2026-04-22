@@ -1,0 +1,1 @@
+代码风格以简洁的函数式 TypeScript/React 为主。约定特征：\n- 使用函数组件与 Hooks，不使用 class 组件。\n- 以命名导出为主，如 export function App。\n- 字符串使用单引号，保留分号。\n- 类型主要用 type alias 建模，状态类型集中在 src/lib/timerTypes.ts。\n- 业务逻辑与 UI 分离：状态流转在 src/lib/timerEngine.ts，持久化在 src/lib/storage.ts，声音在 src/lib/audio.ts。\n- UI 文案与代码标识均为英文。\n- 当前没有明显的全局状态库，App 组件通过 useState/useEffect 驱动整个页面。
